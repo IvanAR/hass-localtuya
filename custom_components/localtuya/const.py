@@ -186,6 +186,14 @@ CONF_OPTIONS_FRIENDLY = "select_options_friendly"
 CONF_RECEIVE_DP = "receive_dp"
 CONF_KEY_STUDY_DP = "key_study_dp"
 
+# IR Remote mapped entities
+CONF_IR_CLIMATE = "is_ir_climate"
+CONF_IR_REMOTE_ENTITY = "ir_remote_entity"
+CONF_IR_REMOTE_DEVICE = "ir_remote_device"
+CONF_IR_OFF_COMMAND = "ir_off_command"
+CONF_IR_FAN_MODES = "ir_fan_modes"
+CONF_IR_COMMANDS = "ir_commands"
+
 # Lock
 CONF_JAMMED_DP = "jammed_dp"
 CONF_LOCK_STATE_DP = "lock_state_dp"

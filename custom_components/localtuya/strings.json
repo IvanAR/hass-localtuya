@@ -37,6 +37,9 @@
         }
     },
     "options": {
+        "error": {
+            "invalid_ir_config": "Invalid IR climate configuration. Check the remote entity, fan modes and mode/fan command map."
+        },
         "step": {
             "init": {
                 "title": "LocalTuya Configuration",
@@ -130,6 +133,18 @@
                     "min_value": "Minimum Value",
                     "max_value": "Maximum Value",
                     "step_size": "Minimum increment between numbers"
+                }
+            },
+            "ir_climate": {
+                "title": "Configure IR Climate",
+                "description": "Map stored LocalTuya IR remote commands to a climate entity. Choose the remote entity, the device name used in remote.send_command, the OFF command, the fan modes and the command map (mode -> fan mode -> command).",
+                "data": {
+                    "friendly_name": "Friendly name",
+                    "ir_remote_entity": "IR remote entity",
+                    "ir_remote_device": "Remote device name in LocalTuya",
+                    "ir_off_command": "OFF command",
+                    "ir_fan_modes": "Fan modes (comma-separated, in order)",
+                    "ir_commands": "Mode/fan command map"
                 }
             },
             "yaml_import": {

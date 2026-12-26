@@ -45,7 +45,8 @@
             "entity_already_configured": "This entity has already been configured.",
             "address_in_use": "TCP port 6668 (used for discovery) is already in use. Check no other integration is using it.",
             "discovery_failed": "Something failed when discovering devices. See log for details. If problem persists, create a new issue (including debug logs).",
-            "empty_dps": "Connection to device succeeded but no datapoints could be found. Please try set-up again. If problem persists, create a new issue (including debug logs)."
+            "empty_dps": "Connection to device succeeded but no datapoints could be found. Please try set-up again. If problem persists, create a new issue (including debug logs).",
+            "invalid_ir_config": "Invalid IR climate configuration. Check the remote entity, fan modes and mode/fan command map."
         },
         "step": {
             "yaml_import": {
@@ -142,6 +143,18 @@
                 "description": "Template files are located in the `templates` directory ([More Info]({templates_info_url})).",
                 "data": {
                     "templates": "Choose template"
+                }
+            },
+            "ir_climate": {
+                "title": "Configure IR Climate",
+                "description": "Map stored LocalTuya IR remote commands to a climate entity. Choose the remote entity, the device name used in remote.send_command, the OFF command, the fan modes and the command map (mode -> fan mode -> command).",
+                "data": {
+                    "friendly_name": "Friendly name",
+                    "ir_remote_entity": "IR remote entity",
+                    "ir_remote_device": "Remote device name in LocalTuya",
+                    "ir_off_command": "OFF command",
+                    "ir_fan_modes": "Fan modes (comma-separated, in order)",
+                    "ir_commands": "Mode/fan command map"
                 }
             },
             "configure_entity": {

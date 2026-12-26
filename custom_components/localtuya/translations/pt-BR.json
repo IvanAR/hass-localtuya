@@ -45,7 +45,8 @@
             "entity_already_configured": "Esta entidade já foi configurada.",
             "address_in_use": "A porta TCP 6668 (usada para descoberta) já está em uso. Verifique se nenhuma outra integração a está utilizando.",
             "discovery_failed": "Ocorreu uma falha ao descobrir dispositivos. Consulte o registro para mais detalhes. Se o problema persistir, abra uma nova issue (incluindo os registros de depuração).",
-            "empty_dps": "A conexão com o dispositivo foi bem-sucedida, mas nenhum ponto de dados foi encontrado. Tente configurar novamente. Se o problema persistir, abra uma nova issue (incluindo os registros de depuração)."
+            "empty_dps": "A conexão com o dispositivo foi bem-sucedida, mas nenhum ponto de dados foi encontrado. Tente configurar novamente. Se o problema persistir, abra uma nova issue (incluindo os registros de depuração).",
+            "invalid_ir_config": "Configuração de Clima IR inválida. Verifique a entidade remote, os modos de ventoinha e o mapa de comandos."
         },
         "step": {
             "yaml_import": {
@@ -142,6 +143,18 @@
                 "description": "Os arquivos de modelo ficam no diretório `templates` ([Mais informações]({templates_info_url})).",
                 "data": {
                     "templates": "Escolher modelo"
+                }
+            },
+            "ir_climate": {
+                "title": "Configurar Clima IR",
+                "description": "Mapeie os comandos do controle IR do LocalTuya para uma entidade climate. Escolha a entidade remote, o nome do dispositivo usado no remote.send_command, o comando OFF, os modos de ventoinha e o mapa de comandos (modo -> ventoinha -> comando).",
+                "data": {
+                    "friendly_name": "Nome amigável",
+                    "ir_remote_entity": "Entidade remote IR",
+                    "ir_remote_device": "Nome do dispositivo no LocalTuya",
+                    "ir_off_command": "Comando OFF",
+                    "ir_fan_modes": "Modos de ventoinha (separados por vírgula, em ordem)",
+                    "ir_commands": "Mapa de comandos modo/ventoinha"
                 }
             },
             "configure_entity": {

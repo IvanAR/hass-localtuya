@@ -14,6 +14,9 @@ from typing import Any
 import homeassistant.helpers.config_validation as cv
 import homeassistant.helpers.entity_registry as er
 from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
+    ObjectSelector,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -55,6 +58,12 @@ from .const import (
     CONF_ENABLE_ADD_ENTITIES,
     CONF_ENABLE_DEBUG,
     CONF_GATEWAY_ID,
+    CONF_IR_CLIMATE,
+    CONF_IR_COMMANDS,
+    CONF_IR_FAN_MODES,
+    CONF_IR_OFF_COMMAND,
+    CONF_IR_REMOTE_DEVICE,
+    CONF_IR_REMOTE_ENTITY,
     CONF_LOCAL_KEY,
     CONF_MANUAL_DPS,
     CONF_MODEL,
@@ -158,8 +167,128 @@ DEVICE_SCHEMA = vol.Schema(
     }
 )
 
+IR_CLIMATE_PLATFORM = "ir_climate"
+IR_CLIMATE_FAN_MODES = "auto,low,medium,high"
+IR_CLIMATE_DEFAULT_COMMANDS = {
+    "cool": {
+        "auto": "cool_auto",
+        "low": "cool_low",
+        "medium": "cool_medium",
+        "high": "cool_high",
+    },
+    "heat": {
+        "auto": "heat_auto",
+        "low": "heat_low",
+        "medium": "heat_medium",
+        "high": "heat_high",
+    },
+}
+IR_ALLOWED_HVAC_MODES = {"auto", "cool", "heat", "dry", "fan_only", "heat_cool"}
+
+
+def ir_climate_schema():
+    """Return the schema used to configure an IR climate entity."""
+    return vol.Schema(
+        {
+            vol.Required(CONF_FRIENDLY_NAME): cv.string,
+            vol.Required(CONF_IR_REMOTE_ENTITY): EntitySelector(
+                EntitySelectorConfig(domain="remote")
+            ),
+            vol.Required(CONF_IR_REMOTE_DEVICE): cv.string,
+            vol.Required(CONF_IR_OFF_COMMAND, default="off"): cv.string,
+            vol.Required(CONF_IR_FAN_MODES, default=IR_CLIMATE_FAN_MODES): cv.string,
+            vol.Required(
+                CONF_IR_COMMANDS, default=IR_CLIMATE_DEFAULT_COMMANDS
+            ): ObjectSelector(),
+        }
+    )
+
+
+def parse_ir_fan_modes(value: Any) -> list[str]:
+    """Return the ordered list of fan modes from the config value."""
+    if isinstance(value, (list, tuple)):
+        values = [str(v).strip() for v in value]
+    else:
+        values = [v.strip() for v in str(value or "").split(",")]
+    result = []
+    for fan in values:
+        if fan and fan not in result:
+            result.append(fan)
+    return result
+
+
+def validate_ir_climate_config(user_input: dict) -> tuple[dict, dict]:
+    """Validate and normalize an IR climate mapping."""
+    errors: dict = {}
+    fan_modes = parse_ir_fan_modes(user_input.get(CONF_IR_FAN_MODES))
+    if not fan_modes:
+        return {}, {"base": "invalid_ir_config"}
+
+    remote_entity = str(user_input.get(CONF_IR_REMOTE_ENTITY, "")).strip()
+    if not remote_entity.startswith("remote."):
+        errors["base"] = "invalid_ir_config"
+
+    remote_device = str(user_input.get(CONF_IR_REMOTE_DEVICE, "")).strip()
+    off_command = str(user_input.get(CONF_IR_OFF_COMMAND, "")).strip()
+    if not remote_device or not off_command:
+        errors["base"] = "invalid_ir_config"
+
+    commands = user_input.get(CONF_IR_COMMANDS)
+    if not isinstance(commands, dict) or not commands:
+        errors["base"] = "invalid_ir_config"
+        commands = {}
+
+    normalized_commands: dict = {}
+    for mode, mode_commands in commands.items():
+        mode_name = str(mode).strip().lower()
+        if mode_name not in IR_ALLOWED_HVAC_MODES or not isinstance(
+            mode_commands, dict
+        ):
+            errors["base"] = "invalid_ir_config"
+            continue
+        normalized_mode: dict = {}
+        for fan in fan_modes:
+            command = mode_commands.get(fan)
+            if not isinstance(command, str) or not command.strip():
+                errors["base"] = "invalid_ir_config"
+                break
+            normalized_mode[fan] = command.strip()
+        if len(normalized_mode) != len(fan_modes):
+            errors["base"] = "invalid_ir_config"
+            continue
+        normalized_commands[mode_name] = normalized_mode
+
+    if not normalized_commands:
+        errors["base"] = "invalid_ir_config"
+
+    if errors:
+        return {}, errors
+
+    return {
+        CONF_FRIENDLY_NAME: str(user_input.get(CONF_FRIENDLY_NAME, "")).strip(),
+        CONF_IR_REMOTE_ENTITY: remote_entity,
+        CONF_IR_REMOTE_DEVICE: remote_device,
+        CONF_IR_OFF_COMMAND: off_command,
+        CONF_IR_FAN_MODES: ",".join(fan_modes),
+        CONF_IR_COMMANDS: normalized_commands,
+    }, {}
+
+
+def next_virtual_entity_id(entities: list[dict]) -> str:
+    """Return an unused numeric entity id for a virtual IR entity."""
+    used = {str(entity.get(CONF_ID)) for entity in entities}
+    for candidate in range(9000, 10000):
+        if str(candidate) not in used:
+            return str(candidate)
+    raise ValueError("No free virtual entity id available")
+
+
 PICK_ENTITY_SCHEMA = vol.Schema(
-    {vol.Required(PLATFORM_TO_ADD, default="switch"): col_to_select(PLATFORMS)}
+    {
+        vol.Required(PLATFORM_TO_ADD, default="switch"): col_to_select(
+            {**PLATFORMS, "IR Climate (Remote)": IR_CLIMATE_PLATFORM}
+        )
+    }
 )
 
 
@@ -687,6 +816,8 @@ class LocalTuyaOptionsFlowHandler(OptionsFlow):
                 return await self.async_step_choose_template()
 
             self.selected_platform = user_input[PLATFORM_TO_ADD]
+            if self.selected_platform == IR_CLIMATE_PLATFORM:
+                return await self.async_step_ir_climate()
             return await self.async_step_configure_entity()
 
         # Add a checkbox that allows bailing out from config flow if at least one
@@ -698,6 +829,38 @@ class LocalTuyaOptionsFlowHandler(OptionsFlow):
             )
 
         return self.async_show_form(step_id="pick_entity_type", data_schema=schema)
+
+    async def async_step_ir_climate(self, user_input=None):
+        """Configure a climate entity mapped to stored IR remote commands."""
+        errors = {}
+        if user_input is not None:
+            cleaned, errors = validate_ir_climate_config(user_input)
+            if not errors:
+                self.entities.append(
+                    {
+                        CONF_ID: next_virtual_entity_id(self.entities),
+                        CONF_PLATFORM: "climate",
+                        CONF_FRIENDLY_NAME: cleaned[CONF_FRIENDLY_NAME],
+                        CONF_ICON: "",
+                        CONF_IR_CLIMATE: True,
+                        CONF_IR_REMOTE_ENTITY: cleaned[CONF_IR_REMOTE_ENTITY],
+                        CONF_IR_REMOTE_DEVICE: cleaned[CONF_IR_REMOTE_DEVICE],
+                        CONF_IR_OFF_COMMAND: cleaned[CONF_IR_OFF_COMMAND],
+                        CONF_IR_FAN_MODES: cleaned[CONF_IR_FAN_MODES],
+                        CONF_IR_COMMANDS: cleaned[CONF_IR_COMMANDS],
+                    }
+                )
+                self.selected_platform = None
+                return await self.async_step_pick_entity_type(
+                    {NO_ADDITIONAL_ENTITIES: True}
+                )
+
+        schema = ir_climate_schema()
+        if user_input:
+            schema = schema_suggested_values(schema, **user_input)
+        return self.async_show_form(
+            step_id="ir_climate", data_schema=schema, errors=errors
+        )
 
     async def async_step_choose_template(self, user_input=None):
         """Handle asking which templates to use"""
@@ -760,10 +923,38 @@ class LocalTuyaOptionsFlowHandler(OptionsFlow):
         errors = {}
         if user_input is not None:
             if self.editing_device:
-                entity = strip_dps_values(user_input, self.dps_strings)
-                entity[CONF_ID] = self.current_entity[CONF_ID]
-                entity[CONF_PLATFORM] = self.current_entity[CONF_PLATFORM]
-                entity[CONF_ICON] = self.current_entity.get(CONF_ICON, "")
+                if self.current_entity.get(CONF_IR_CLIMATE):
+                    cleaned, errors = validate_ir_climate_config(user_input)
+                    if errors:
+                        schema = ir_climate_schema()
+                        schema = schema_suggested_values(schema, **user_input)
+                        return self.async_show_form(
+                            step_id="configure_entity",
+                            data_schema=schema,
+                            errors=errors,
+                            description_placeholders={
+                                "entity": f"entity with DP {self.current_entity[CONF_ID]}",
+                                "platform": self.current_entity[CONF_PLATFORM],
+                                **DOC_URLS,
+                            },
+                        )
+                    entity = {
+                        CONF_ID: self.current_entity[CONF_ID],
+                        CONF_PLATFORM: self.current_entity[CONF_PLATFORM],
+                        CONF_ICON: self.current_entity.get(CONF_ICON, ""),
+                        CONF_IR_CLIMATE: True,
+                        CONF_IR_REMOTE_ENTITY: cleaned[CONF_IR_REMOTE_ENTITY],
+                        CONF_IR_REMOTE_DEVICE: cleaned[CONF_IR_REMOTE_DEVICE],
+                        CONF_IR_OFF_COMMAND: cleaned[CONF_IR_OFF_COMMAND],
+                        CONF_IR_FAN_MODES: cleaned[CONF_IR_FAN_MODES],
+                        CONF_IR_COMMANDS: cleaned[CONF_IR_COMMANDS],
+                        CONF_FRIENDLY_NAME: cleaned[CONF_FRIENDLY_NAME],
+                    }
+                else:
+                    entity = strip_dps_values(user_input, self.dps_strings)
+                    entity[CONF_ID] = self.current_entity[CONF_ID]
+                    entity[CONF_PLATFORM] = self.current_entity[CONF_PLATFORM]
+                    entity[CONF_ICON] = self.current_entity.get(CONF_ICON, "")
                 self.device_data[CONF_ENTITIES].append(entity)
                 if len(self.entities) == len(self.device_data[CONF_ENTITIES]):
                     # finished editing device. Let's store the new config entry....
@@ -797,12 +988,18 @@ class LocalTuyaOptionsFlowHandler(OptionsFlow):
                 return await self.async_step_pick_entity_type(user_input)
 
         if self.editing_device:
-            schema = await platform_schema(
-                self.hass, self.current_entity[CONF_PLATFORM], self.dps_strings, False
-            )
+            if self.current_entity.get(CONF_IR_CLIMATE):
+                schema = ir_climate_schema()
+            else:
+                schema = await platform_schema(
+                    self.hass,
+                    self.current_entity[CONF_PLATFORM],
+                    self.dps_strings,
+                    False,
+                )
             schema = schema_suggested_values(schema, **self.current_entity)
             placeholders = {
-                "entity": f"entity with DP {int(self.current_entity[CONF_ID])}",
+                "entity": f"entity with DP {self.current_entity[CONF_ID]}",
                 "platform": self.current_entity[CONF_PLATFORM],
                 **DOC_URLS,
             }
@@ -1344,8 +1541,14 @@ async def validate_input(entry_runtime: HassLocalTuyaData, data):
     # won't work in this case
     # Passive/write-only devices (manual DPS includes 0) may not answer the
     # DPS detection query; a completed handshake is enough to proceed.
-    if not bypass_connection and error and not (
-        bypass_handshake and interface is not None and isinstance(error, TimeoutError)
+    if (
+        not bypass_connection
+        and error
+        and not (
+            bypass_handshake
+            and interface is not None
+            and isinstance(error, TimeoutError)
+        )
     ):
         raise error
     # If bypass handshake. otherwise raise failed to make handshake with device.

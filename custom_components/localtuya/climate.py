@@ -3,7 +3,6 @@
 import asyncio
 from enum import StrEnum
 import logging
-from functools import partial
 from .config_flow import col_to_select
 from homeassistant.helpers.selector import ObjectSelector
 
@@ -25,15 +24,29 @@ from homeassistant.components.climate.const import (
 )
 from homeassistant.const import (
     ATTR_TEMPERATURE,
+    CONF_DEVICES,
+    CONF_ENTITIES,
+    CONF_HOST,
+    CONF_NODE_ID,
     CONF_TEMPERATURE_UNIT,
     PRECISION_HALVES,
     PRECISION_TENTHS,
     PRECISION_WHOLE,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
     UnitOfTemperature,
 )
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
-from .entity import LocalTuyaEntity, async_setup_entry
+from .entity import LocalTuyaEntity, get_dps_for_platform
 from .const import (
+    CONF_IR_CLIMATE,
+    CONF_IR_COMMANDS,
+    CONF_IR_FAN_MODES,
+    CONF_IR_OFF_COMMAND,
+    CONF_IR_REMOTE_DEVICE,
+    CONF_IR_REMOTE_ENTITY,
     CONF_CURRENT_TEMPERATURE_DP,
     CONF_ECO_DP,
     CONF_ECO_VALUE,
@@ -582,4 +595,245 @@ class LocalTuyaClimate(LocalTuyaEntity, ClimateEntity):
             self._hvac_action = self._hvac_action_set.to_ha(action)
 
 
-async_setup_entry = partial(async_setup_entry, DOMAIN, LocalTuyaClimate, flow_schema)
+class LocalTuyaIRClimate(LocalTuyaEntity, ClimateEntity):
+    """Climate entity driven by stored IR remote commands."""
+
+    _enable_turn_on_off_backwards_compatibility = False
+
+    def __init__(
+        self,
+        device,
+        config_entry,
+        switchid,
+        **kwargs,
+    ):
+        """Initialize the IR climate entity."""
+        super().__init__(device, config_entry, switchid, _LOGGER, **kwargs)
+        self._remote_entity = self._config[CONF_IR_REMOTE_ENTITY]
+        self._remote_device = self._config[CONF_IR_REMOTE_DEVICE]
+        self._off_command = self._config[CONF_IR_OFF_COMMAND]
+        self._fan_modes = [
+            fan.strip()
+            for fan in str(self._config.get(CONF_IR_FAN_MODES, "")).split(",")
+            if fan.strip()
+        ]
+        self._commands = self._config.get(CONF_IR_COMMANDS, {})
+        self._modes = [HVACMode(mode) for mode in self._commands]
+        self._hvac_mode = HVACMode.OFF
+        self._fan_mode = self._fan_modes[0] if self._fan_modes else None
+        self._last_on_mode = self._modes[0] if self._modes else None
+        self._attr_supported_features = (
+            ClimateEntityFeature.TURN_ON
+            | ClimateEntityFeature.TURN_OFF
+            | ClimateEntityFeature.FAN_MODE
+        )
+
+    @property
+    def hvac_modes(self):
+        """Return available HVAC modes."""
+        return [HVACMode.OFF, *self._modes]
+
+    @property
+    def hvac_mode(self):
+        """Return the assumed HVAC mode."""
+        return self._hvac_mode
+
+    @property
+    def hvac_action(self):
+        """Return the assumed HVAC action."""
+        if self._hvac_mode == HVACMode.OFF:
+            return HVACAction.OFF
+        return {
+            HVACMode.COOL: HVACAction.COOLING,
+            HVACMode.HEAT: HVACAction.HEATING,
+            HVACMode.DRY: HVACAction.DRYING,
+            HVACMode.FAN_ONLY: HVACAction.FAN,
+        }.get(self._hvac_mode, HVACAction.IDLE)
+
+    @property
+    def fan_modes(self):
+        """Return available fan modes."""
+        return self._fan_modes
+
+    @property
+    def fan_mode(self):
+        """Return the assumed fan mode."""
+        return self._fan_mode
+
+    @property
+    def available(self) -> bool:
+        """Return whether the linked remote entity is available."""
+        remote = self.hass.states.get(self._remote_entity)
+        return remote is not None and remote.state not in (
+            STATE_UNAVAILABLE,
+            STATE_UNKNOWN,
+        )
+
+    @property
+    def extra_state_attributes(self):
+        """Return mapping metadata for diagnostics."""
+        return {
+            "ir_remote_entity": self._remote_entity,
+            "ir_remote_device": self._remote_device,
+        }
+
+    async def async_added_to_hass(self):
+        """Restore the assumed state on startup."""
+        await super().async_added_to_hass()
+        if self._fan_modes and self._fan_mode not in self._fan_modes:
+            self._fan_mode = self._fan_modes[0]
+
+    def status_restored(self, stored_state):
+        """Restore assumed HVAC and fan modes from the last state."""
+        state = stored_state.state
+        if state in self.hvac_modes:
+            self._hvac_mode = HVACMode(state)
+            if self._hvac_mode != HVACMode.OFF:
+                self._last_on_mode = self._hvac_mode
+        fan = stored_state.attributes.get("fan_mode")
+        if fan in self._fan_modes:
+            self._fan_mode = fan
+        elif self._fan_modes:
+            self._fan_mode = self._fan_modes[0]
+
+    def status_updated(self):
+        """Ignore DP updates; IR climate state is assumed."""
+
+    def connection_made(self):
+        """Ignore connection events; IR climate state is assumed."""
+
+    async def restore_state_when_connected(self):
+        """No DP state to restore for an IR mapped climate."""
+        return
+
+    def _command_for(self, mode: HVACMode, fan_mode: str) -> str:
+        try:
+            return self._commands[mode.value][fan_mode]
+        except KeyError as err:
+            raise HomeAssistantError(
+                f"No IR command configured for {mode.value}/{fan_mode} on {self.name}"
+            ) from err
+
+    async def _async_send_command(self, command: str) -> None:
+        remote_state = self.hass.states.get(self._remote_entity)
+        if remote_state is None or remote_state.state in (
+            STATE_UNAVAILABLE,
+            STATE_UNKNOWN,
+        ):
+            raise HomeAssistantError(
+                f"IR remote entity {self._remote_entity} is not available"
+            )
+        if remote_state.state != STATE_ON:
+            await self.hass.services.async_call(
+                "remote",
+                "turn_on",
+                {"entity_id": self._remote_entity},
+                blocking=True,
+            )
+        await self.hass.services.async_call(
+            "remote",
+            "send_command",
+            {
+                "entity_id": self._remote_entity,
+                "device": self._remote_device,
+                "command": [command],
+            },
+            blocking=True,
+        )
+
+    async def async_turn_on(self) -> None:
+        """Turn the AC on using the last or first configured mode."""
+        mode = (
+            self._hvac_mode if self._hvac_mode != HVACMode.OFF else self._last_on_mode
+        )
+        if mode is None:
+            return
+        fan_mode = self._fan_mode or self._fan_modes[0]
+        await self._async_send_command(self._command_for(mode, fan_mode))
+        self._hvac_mode = mode
+        self._last_on_mode = mode
+        self.async_write_ha_state()
+
+    async def async_turn_off(self) -> None:
+        """Turn the AC off using the configured off command."""
+        await self._async_send_command(self._off_command)
+        self._hvac_mode = HVACMode.OFF
+        self.async_write_ha_state()
+
+    async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
+        """Set the HVAC mode and send the matching IR command."""
+        mode = HVACMode(hvac_mode)
+        if mode == HVACMode.OFF:
+            await self.async_turn_off()
+            return
+        if mode not in self._modes:
+            raise HomeAssistantError(f"HVAC mode {mode} is not mapped on {self.name}")
+        fan_mode = self._fan_mode or self._fan_modes[0]
+        await self._async_send_command(self._command_for(mode, fan_mode))
+        self._hvac_mode = mode
+        self._last_on_mode = mode
+        self.async_write_ha_state()
+
+    async def async_set_fan_mode(self, fan_mode: str) -> None:
+        """Set the fan mode and resend the current mode command when on."""
+        if fan_mode not in self._fan_modes:
+            raise HomeAssistantError(
+                f"Fan mode {fan_mode} is not mapped on {self.name}"
+            )
+        if self._hvac_mode != HVACMode.OFF:
+            await self._async_send_command(self._command_for(self._hvac_mode, fan_mode))
+        self._fan_mode = fan_mode
+        self.async_write_ha_state()
+
+
+async def async_setup_entry(hass, config_entry, async_add_entities):
+    """Set up LocalTuya climate entities, including mapped IR climates."""
+    entities = []
+    hass_entry_data = hass.data[DOMAIN][config_entry.entry_id]
+
+    for dev_id in config_entry.data[CONF_DEVICES]:
+        dev_entry = config_entry.data[CONF_DEVICES][dev_id]
+        host = dev_entry.get(CONF_HOST)
+        node_id = dev_entry.get(CONF_NODE_ID)
+        device_key = f"{host}_{node_id}" if node_id else host
+        if device_key not in hass_entry_data.devices:
+            continue
+
+        entities_to_setup = [
+            entity
+            for entity in dev_entry[CONF_ENTITIES]
+            if entity[CONF_PLATFORM] == DOMAIN
+        ]
+        if not entities_to_setup:
+            continue
+
+        device = hass_entry_data.devices[device_key]
+        dps_config_fields = list(get_dps_for_platform(flow_schema))
+        device_entities = []
+        for entity_config in entities_to_setup:
+            if entity_config.get(CONF_IR_CLIMATE):
+                device_entities.append(
+                    LocalTuyaIRClimate(
+                        device,
+                        dev_entry,
+                        entity_config[CONF_ID],
+                        add_entites_callback=async_add_entities,
+                    )
+                )
+                continue
+            for dp_conf in dps_config_fields:
+                if dp_conf in entity_config:
+                    device.dps_to_request[entity_config[dp_conf]] = None
+            device_entities.append(
+                LocalTuyaClimate(
+                    device,
+                    dev_entry,
+                    entity_config[CONF_ID],
+                    add_entites_callback=async_add_entities,
+                )
+            )
+        entities.extend(device_entities)
+        device.add_entities(device_entities)
+
+    if entities:
+        async_add_entities(entities)
