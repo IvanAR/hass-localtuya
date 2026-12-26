@@ -27,6 +27,8 @@ from homeassistant.const import (
     CONF_DEVICES,
     CONF_ENTITIES,
     CONF_HOST,
+    CONF_ID,
+    CONF_PLATFORM,
     CONF_TEMPERATURE_UNIT,
     PRECISION_HALVES,
     PRECISION_TENTHS,
@@ -47,6 +49,7 @@ from .const import (
     CONF_IR_REMOTE_DEVICE,
     CONF_IR_REMOTE_ENTITY,
     CONF_NODE_ID,
+    DOMAIN as LOCAL_TUYA_DOMAIN,
     CONF_CURRENT_TEMPERATURE_DP,
     CONF_ECO_DP,
     CONF_ECO_VALUE,
@@ -789,7 +792,7 @@ class LocalTuyaIRClimate(LocalTuyaEntity, ClimateEntity):
 async def async_setup_entry(hass, config_entry, async_add_entities):
     """Set up LocalTuya climate entities, including mapped IR climates."""
     entities = []
-    hass_entry_data = hass.data[DOMAIN][config_entry.entry_id]
+    hass_entry_data = hass.data[LOCAL_TUYA_DOMAIN][config_entry.entry_id]
 
     for dev_id in config_entry.data[CONF_DEVICES]:
         dev_entry = config_entry.data[CONF_DEVICES][dev_id]
