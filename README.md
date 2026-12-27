@@ -19,6 +19,7 @@ __A Home Assistant custom Integration for local handling of Tuya-based devices._
 ## __𝐅𝐞𝐚𝐭𝐮𝐫𝐞𝐬__
 - Supported Sub-devices - `Devices that function through gateways`
 - Remote entities - `Supports IR remotes through native remote entity`
+- IR mapped entities - `Expose stored IR remote commands as Switch and Climate entities` (veja [documentation/docs/usage/ir-remote.md](documentation/docs/usage/ir-remote.md))
 - Auto-configure devices - `Requires a cloud API setup`
 - Automatic insertion - `Some fields requires a cloud API setup`
 - Devices discovery - `Discovers Tuya devices on your network`
