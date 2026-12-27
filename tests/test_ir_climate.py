@@ -61,7 +61,7 @@ async def test_ir_climate_temperature_mapping():
     entity: LocalTuyaIRClimate = get_entites(device)[0]
     entity.hass.states.async_set(REMOTE_ENTITY, "on")
     entity.async_write_ha_state = Mock()
-    entity.hass.services.async_call = AsyncMock()
+    entity._async_send_commands = AsyncMock()
 
     assert ClimateEntityFeature.TARGET_TEMPERATURE in entity.supported_features
     assert entity.min_temp == 16
@@ -71,17 +71,11 @@ async def test_ir_climate_temperature_mapping():
 
     await entity.async_set_temperature(temperature=26)
     assert entity.target_temperature == 26
-    send_call = entity.hass.services.async_call.await_args_list[-1]
-    assert send_call.args[0] == "remote"
-    assert send_call.args[1] == "send_command"
-    assert send_call.args[2]["device"] == REMOTE_DEVICE
-    assert send_call.args[2]["command"] == ["temp_up", "temp_up"]
+    entity._async_send_commands.assert_awaited_with(["temp_up", "temp_up"])
 
     await entity.async_set_temperature(temperature=25)
     assert entity.target_temperature == 25
-    send_call = entity.hass.services.async_call.await_args_list[-1]
-    assert send_call.args[1] == "send_command"
-    assert send_call.args[2]["command"] == ["temp_down"]
+    entity._async_send_commands.assert_awaited_with(["temp_down"])
 
     await entity.async_set_temperature(temperature=40)
     assert entity.target_temperature == 30
