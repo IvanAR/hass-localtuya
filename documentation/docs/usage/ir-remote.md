@@ -87,6 +87,14 @@ O caminho é o mesmo até a seleção do tipo de entidade:
 | Comando OFF | `off` |
 | Modos de ventoinha | `auto,low,medium,high` |
 | Mapa de comandos | ver abaixo |
+| Comando temperatura + (opcional) | `temp_up` |
+| Comando temperatura - (opcional) | `temp_down` |
+| Temperatura mínima | `16` |
+| Temperatura máxima | `30` |
+| Passo de temperatura | `1` |
+| Temperatura inicial assumida | `18` |
+
+Os campos de temperatura são opcionais. Preencha **os dois comandos** (subir e descer) para habilitar o `target_temperature`; se deixar os dois em branco a entidade continua só com `off`/modos/ventoinha.
 
 O **mapa de comandos** é um objeto YAML/JSON no formato:
 
@@ -135,10 +143,13 @@ heat:
 - `fan_modes`: a lista informada em **Modos de ventoinha**;
 - `off` envia o **Comando OFF**;
 - escolher um modo ou ventoinha envia o comando da combinação `modo -> ventoinha`;
-- ligar a partir de `off` usa o último modo usado (ou o primeiro do mapa).
+- ligar a partir de `off` usa o último modo usado (ou o primeiro do mapa);
+- com **Comando temperatura +** e **Comando temperatura -** preenchidos, expõe `target_temperature` entre a mínima e a máxima com o passo configurado.
 
-!!! note "Temperatura"
-    O `target_temperature` ainda não está implementado nesta versão. Para controlar temperatura será necessário mapear comandos de subir/descer ou comandos por temperatura; o mapeamento atual cobre `off`, modos e ventoinha.
+Ao definir uma temperatura alvo, a entidade calcula a diferença em relação à temperatura assumida atual e envia o comando de subir ou descer repetidas vezes (ex.: de 18 °C para 20 °C com passo 1 envia `temp_up` duas vezes). A temperatura alvo é restaurada no restart.
+
+!!! note "Comandos de temperatura"
+    Os comandos de temperatura são relativos ao estado atual do ar-condicionado e precisam existir no banco do controle IR (aprenda `temp_up` e `temp_down` com o controle físico ou adicione os códigos). Em aparelhos cujo protocolo IR envia o estado completo, teste se o comando aprendido de `+`/`-` funciona a partir de temperaturas diferentes; se não funcionar, será necessário usar comandos absolutos por temperatura (ainda não suportados nesta versão).
 
 ## Outras marcas e comandos
 
