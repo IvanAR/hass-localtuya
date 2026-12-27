@@ -46,7 +46,8 @@
             "address_in_use": "TCP port 6668 (used for discovery) is already in use. Check no other integration is using it.",
             "discovery_failed": "Something failed when discovering devices. See log for details. If problem persists, create a new issue (including debug logs).",
             "empty_dps": "Connection to device succeeded but no datapoints could be found. Please try set-up again. If problem persists, create a new issue (including debug logs).",
-            "invalid_ir_config": "Invalid IR climate configuration. Check the remote entity, fan modes and mode/fan command map."
+            "invalid_ir_config": "Invalid IR climate configuration. Check the remote entity, fan modes and mode/fan command map.",
+            "invalid_ir_switch_config": "Invalid IR switch configuration. Check the remote entity, device name and ON/OFF commands."
         },
         "step": {
             "yaml_import": {
@@ -155,6 +156,17 @@
                     "ir_off_command": "OFF command",
                     "ir_fan_modes": "Fan modes (comma-separated, in order)",
                     "ir_commands": "Mode/fan command map"
+                }
+            },
+            "ir_switch": {
+                "title": "Configure IR Switch",
+                "description": "Map an ON and an OFF stored LocalTuya IR remote command to a switch entity (for example an air conditioner or a TV).",
+                "data": {
+                    "friendly_name": "Friendly name",
+                    "ir_remote_entity": "IR remote entity",
+                    "ir_remote_device": "Remote device name in LocalTuya",
+                    "ir_on_command": "ON command",
+                    "ir_off_command": "OFF command"
                 }
             },
             "configure_entity": {

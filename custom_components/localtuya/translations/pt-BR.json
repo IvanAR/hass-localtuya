@@ -46,7 +46,8 @@
             "address_in_use": "A porta TCP 6668 (usada para descoberta) já está em uso. Verifique se nenhuma outra integração a está utilizando.",
             "discovery_failed": "Ocorreu uma falha ao descobrir dispositivos. Consulte o registro para mais detalhes. Se o problema persistir, abra uma nova issue (incluindo os registros de depuração).",
             "empty_dps": "A conexão com o dispositivo foi bem-sucedida, mas nenhum ponto de dados foi encontrado. Tente configurar novamente. Se o problema persistir, abra uma nova issue (incluindo os registros de depuração).",
-            "invalid_ir_config": "Configuração de Clima IR inválida. Verifique a entidade remote, os modos de ventoinha e o mapa de comandos."
+            "invalid_ir_config": "Configuração de Clima IR inválida. Verifique a entidade remote, os modos de ventoinha e o mapa de comandos.",
+            "invalid_ir_switch_config": "Configuração de Switch IR inválida. Verifique a entidade remote, o nome do dispositivo e os comandos ON/OFF."
         },
         "step": {
             "yaml_import": {
@@ -155,6 +156,17 @@
                     "ir_off_command": "Comando OFF",
                     "ir_fan_modes": "Modos de ventoinha (separados por vírgula, em ordem)",
                     "ir_commands": "Mapa de comandos modo/ventoinha"
+                }
+            },
+            "ir_switch": {
+                "title": "Configurar Switch IR",
+                "description": "Mapeie um comando ON e um comando OFF do controle IR do LocalTuya para uma entidade switch (por exemplo, um ar condicionado ou uma TV).",
+                "data": {
+                    "friendly_name": "Nome amigável",
+                    "ir_remote_entity": "Entidade remote IR",
+                    "ir_remote_device": "Nome do dispositivo no LocalTuya",
+                    "ir_on_command": "Comando ON",
+                    "ir_off_command": "Comando OFF"
                 }
             },
             "configure_entity": {

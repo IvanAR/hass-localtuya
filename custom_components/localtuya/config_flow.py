@@ -62,8 +62,10 @@ from .const import (
     CONF_IR_COMMANDS,
     CONF_IR_FAN_MODES,
     CONF_IR_OFF_COMMAND,
+    CONF_IR_ON_COMMAND,
     CONF_IR_REMOTE_DEVICE,
     CONF_IR_REMOTE_ENTITY,
+    CONF_IR_SWITCH,
     CONF_LOCAL_KEY,
     CONF_MANUAL_DPS,
     CONF_MODEL,
@@ -168,6 +170,7 @@ DEVICE_SCHEMA = vol.Schema(
 )
 
 IR_CLIMATE_PLATFORM = "ir_climate"
+IR_SWITCH_PLATFORM = "ir_switch"
 IR_CLIMATE_FAN_MODES = "auto,low,medium,high"
 IR_CLIMATE_DEFAULT_COMMANDS = {
     "cool": {
@@ -202,6 +205,48 @@ def ir_climate_schema():
             ): ObjectSelector(),
         }
     )
+
+
+def ir_switch_schema():
+    """Return the schema used to configure an IR switch entity."""
+    return vol.Schema(
+        {
+            vol.Required(CONF_FRIENDLY_NAME): cv.string,
+            vol.Required(CONF_IR_REMOTE_ENTITY): EntitySelector(
+                EntitySelectorConfig(domain="remote")
+            ),
+            vol.Required(CONF_IR_REMOTE_DEVICE): cv.string,
+            vol.Required(CONF_IR_ON_COMMAND, default="power"): cv.string,
+            vol.Required(CONF_IR_OFF_COMMAND, default="off"): cv.string,
+        }
+    )
+
+
+def validate_ir_switch_config(user_input: dict) -> tuple[dict, dict]:
+    """Validate and normalize an IR switch mapping."""
+    errors: dict = {}
+    remote_entity = str(user_input.get(CONF_IR_REMOTE_ENTITY, "")).strip()
+    remote_device = str(user_input.get(CONF_IR_REMOTE_DEVICE, "")).strip()
+    on_command = str(user_input.get(CONF_IR_ON_COMMAND, "")).strip()
+    off_command = str(user_input.get(CONF_IR_OFF_COMMAND, "")).strip()
+    friendly_name = str(user_input.get(CONF_FRIENDLY_NAME, "")).strip()
+    if (
+        not friendly_name
+        or not remote_entity.startswith("remote.")
+        or not remote_device
+        or not on_command
+        or not off_command
+    ):
+        errors["base"] = "invalid_ir_switch_config"
+    if errors:
+        return {}, errors
+    return {
+        CONF_FRIENDLY_NAME: friendly_name,
+        CONF_IR_REMOTE_ENTITY: remote_entity,
+        CONF_IR_REMOTE_DEVICE: remote_device,
+        CONF_IR_ON_COMMAND: on_command,
+        CONF_IR_OFF_COMMAND: off_command,
+    }, {}
 
 
 def parse_ir_fan_modes(value: Any) -> list[str]:
@@ -286,7 +331,11 @@ def next_virtual_entity_id(entities: list[dict]) -> str:
 PICK_ENTITY_SCHEMA = vol.Schema(
     {
         vol.Required(PLATFORM_TO_ADD, default="switch"): col_to_select(
-            {**PLATFORMS, "IR Climate (Remote)": IR_CLIMATE_PLATFORM}
+            {
+                **PLATFORMS,
+                "IR Climate (Remote)": IR_CLIMATE_PLATFORM,
+                "IR Switch (Remote)": IR_SWITCH_PLATFORM,
+            }
         )
     }
 )
@@ -818,6 +867,8 @@ class LocalTuyaOptionsFlowHandler(OptionsFlow):
             self.selected_platform = user_input[PLATFORM_TO_ADD]
             if self.selected_platform == IR_CLIMATE_PLATFORM:
                 return await self.async_step_ir_climate()
+            if self.selected_platform == IR_SWITCH_PLATFORM:
+                return await self.async_step_ir_switch()
             return await self.async_step_configure_entity()
 
         # Add a checkbox that allows bailing out from config flow if at least one
@@ -860,6 +911,37 @@ class LocalTuyaOptionsFlowHandler(OptionsFlow):
             schema = schema_suggested_values(schema, **user_input)
         return self.async_show_form(
             step_id="ir_climate", data_schema=schema, errors=errors
+        )
+
+    async def async_step_ir_switch(self, user_input=None):
+        """Configure a switch entity mapped to stored IR remote commands."""
+        errors = {}
+        if user_input is not None:
+            cleaned, errors = validate_ir_switch_config(user_input)
+            if not errors:
+                self.entities.append(
+                    {
+                        CONF_ID: next_virtual_entity_id(self.entities),
+                        CONF_PLATFORM: "switch",
+                        CONF_FRIENDLY_NAME: cleaned[CONF_FRIENDLY_NAME],
+                        CONF_ICON: "",
+                        CONF_IR_SWITCH: True,
+                        CONF_IR_REMOTE_ENTITY: cleaned[CONF_IR_REMOTE_ENTITY],
+                        CONF_IR_REMOTE_DEVICE: cleaned[CONF_IR_REMOTE_DEVICE],
+                        CONF_IR_ON_COMMAND: cleaned[CONF_IR_ON_COMMAND],
+                        CONF_IR_OFF_COMMAND: cleaned[CONF_IR_OFF_COMMAND],
+                    }
+                )
+                self.selected_platform = None
+                return await self.async_step_pick_entity_type(
+                    {NO_ADDITIONAL_ENTITIES: True}
+                )
+
+        schema = ir_switch_schema()
+        if user_input:
+            schema = schema_suggested_values(schema, **user_input)
+        return self.async_show_form(
+            step_id="ir_switch", data_schema=schema, errors=errors
         )
 
     async def async_step_choose_template(self, user_input=None):
@@ -950,6 +1032,32 @@ class LocalTuyaOptionsFlowHandler(OptionsFlow):
                         CONF_IR_COMMANDS: cleaned[CONF_IR_COMMANDS],
                         CONF_FRIENDLY_NAME: cleaned[CONF_FRIENDLY_NAME],
                     }
+                elif self.current_entity.get(CONF_IR_SWITCH):
+                    cleaned, errors = validate_ir_switch_config(user_input)
+                    if errors:
+                        schema = ir_switch_schema()
+                        schema = schema_suggested_values(schema, **user_input)
+                        return self.async_show_form(
+                            step_id="configure_entity",
+                            data_schema=schema,
+                            errors=errors,
+                            description_placeholders={
+                                "entity": f"entity with DP {self.current_entity[CONF_ID]}",
+                                "platform": self.current_entity[CONF_PLATFORM],
+                                **DOC_URLS,
+                            },
+                        )
+                    entity = {
+                        CONF_ID: self.current_entity[CONF_ID],
+                        CONF_PLATFORM: self.current_entity[CONF_PLATFORM],
+                        CONF_ICON: self.current_entity.get(CONF_ICON, ""),
+                        CONF_IR_SWITCH: True,
+                        CONF_IR_REMOTE_ENTITY: cleaned[CONF_IR_REMOTE_ENTITY],
+                        CONF_IR_REMOTE_DEVICE: cleaned[CONF_IR_REMOTE_DEVICE],
+                        CONF_IR_ON_COMMAND: cleaned[CONF_IR_ON_COMMAND],
+                        CONF_IR_OFF_COMMAND: cleaned[CONF_IR_OFF_COMMAND],
+                        CONF_FRIENDLY_NAME: cleaned[CONF_FRIENDLY_NAME],
+                    }
                 else:
                     entity = strip_dps_values(user_input, self.dps_strings)
                     entity[CONF_ID] = self.current_entity[CONF_ID]
@@ -990,6 +1098,8 @@ class LocalTuyaOptionsFlowHandler(OptionsFlow):
         if self.editing_device:
             if self.current_entity.get(CONF_IR_CLIMATE):
                 schema = ir_climate_schema()
+            elif self.current_entity.get(CONF_IR_SWITCH):
+                schema = ir_switch_schema()
             else:
                 schema = await platform_schema(
                     self.hass,
