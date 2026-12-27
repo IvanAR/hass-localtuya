@@ -22,7 +22,9 @@ from homeassistant.const import (
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
 )
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_track_state_change_event
 
 from .entity import LocalTuyaEntity, get_dps_for_platform
 from .const import (
@@ -164,6 +166,20 @@ class LocalTuyaIRSwitch(LocalTuyaEntity, SwitchEntity):
             "ir_remote_entity": self._remote_entity,
             "ir_remote_device": self._remote_device,
         }
+
+    async def async_added_to_hass(self):
+        """Track changes to the linked remote entity."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_track_state_change_event(
+                self.hass, [self._remote_entity], self._handle_remote_state_change
+            )
+        )
+
+    @callback
+    def _handle_remote_state_change(self, event) -> None:
+        """Refresh availability when the linked remote state changes."""
+        self.async_write_ha_state()
 
     def status_restored(self, stored_state):
         """Restore the assumed power state from the last state."""

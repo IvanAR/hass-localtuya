@@ -38,7 +38,9 @@ from homeassistant.const import (
     STATE_UNKNOWN,
     UnitOfTemperature,
 )
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 from .entity import LocalTuyaEntity, get_dps_for_platform
 from .const import (
@@ -686,6 +688,16 @@ class LocalTuyaIRClimate(LocalTuyaEntity, ClimateEntity):
         await super().async_added_to_hass()
         if self._fan_modes and self._fan_mode not in self._fan_modes:
             self._fan_mode = self._fan_modes[0]
+        self.async_on_remove(
+            async_track_state_change_event(
+                self.hass, [self._remote_entity], self._handle_remote_state_change
+            )
+        )
+
+    @callback
+    def _handle_remote_state_change(self, event) -> None:
+        """Refresh availability when the linked remote state changes."""
+        self.async_write_ha_state()
 
     def status_restored(self, stored_state):
         """Restore assumed HVAC and fan modes from the last state."""
