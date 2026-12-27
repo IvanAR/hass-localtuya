@@ -50,6 +50,9 @@ from .const import (
     CONF_IR_OFF_COMMAND,
     CONF_IR_REMOTE_DEVICE,
     CONF_IR_REMOTE_ENTITY,
+    CONF_IR_TEMP_DOWN_COMMAND,
+    CONF_IR_TEMP_UP_COMMAND,
+    CONF_IR_INITIAL_TEMP,
     CONF_NODE_ID,
     DOMAIN as LOCAL_TUYA_DOMAIN,
     CONF_CURRENT_TEMPERATURE_DP,
@@ -604,7 +607,6 @@ class LocalTuyaIRClimate(LocalTuyaEntity, ClimateEntity):
     """Climate entity driven by stored IR remote commands."""
 
     _enable_turn_on_off_backwards_compatibility = False
-    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(
         self,
@@ -628,11 +630,67 @@ class LocalTuyaIRClimate(LocalTuyaEntity, ClimateEntity):
         self._hvac_mode = HVACMode.OFF
         self._fan_mode = self._fan_modes[0] if self._fan_modes else None
         self._last_on_mode = self._modes[0] if self._modes else None
+        self._temp_up_command = str(
+            self._config.get(CONF_IR_TEMP_UP_COMMAND, "") or ""
+        ).strip()
+        self._temp_down_command = str(
+            self._config.get(CONF_IR_TEMP_DOWN_COMMAND, "") or ""
+        ).strip()
+        self._has_target_temperature = bool(
+            self._temp_up_command and self._temp_down_command
+        )
+        self._min_temp = float(self._config.get(CONF_MIN_TEMP, 16))
+        self._max_temp = float(self._config.get(CONF_MAX_TEMP, 30))
+        self._temp_step = float(self._config.get(CONF_TEMPERATURE_STEP, 1) or 1)
+        initial_temp = float(self._config.get(CONF_IR_INITIAL_TEMP, 24))
+        self._target_temperature = min(
+            max(initial_temp, self._min_temp), self._max_temp
+        )
         self._attr_supported_features = (
             ClimateEntityFeature.TURN_ON
             | ClimateEntityFeature.TURN_OFF
             | ClimateEntityFeature.FAN_MODE
         )
+        if self._has_target_temperature:
+            self._attr_supported_features |= ClimateEntityFeature.TARGET_TEMPERATURE
+
+    @property
+    def native_temperature_unit(self):
+        """Return the temperature unit."""
+        return UnitOfTemperature.CELSIUS
+
+    @property
+    def native_current_temperature(self):
+        """Return no measured current temperature (IR is one-way)."""
+        return None
+
+    @property
+    def native_target_temperature(self):
+        """Return the assumed target temperature."""
+        if not self._has_target_temperature:
+            return None
+        return self._target_temperature
+
+    # Home Assistant < 2026.11 has no native_* temperature properties.
+    if not hasattr(ClimateEntity, "native_temperature_unit"):
+        temperature_unit = native_temperature_unit
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
+
+    @property
+    def min_temp(self):
+        """Return the minimum target temperature."""
+        return self._min_temp
+
+    @property
+    def max_temp(self):
+        """Return the maximum target temperature."""
+        return self._max_temp
+
+    @property
+    def target_temperature_step(self):
+        """Return the target temperature step."""
+        return self._temp_step
 
     @property
     def hvac_modes(self):
@@ -700,7 +758,7 @@ class LocalTuyaIRClimate(LocalTuyaEntity, ClimateEntity):
         self.async_write_ha_state()
 
     def status_restored(self, stored_state):
-        """Restore assumed HVAC and fan modes from the last state."""
+        """Restore assumed HVAC, fan and target temperature from the last state."""
         state = stored_state.state
         if state in self.hvac_modes:
             self._hvac_mode = HVACMode(state)
@@ -711,6 +769,14 @@ class LocalTuyaIRClimate(LocalTuyaEntity, ClimateEntity):
             self._fan_mode = fan
         elif self._fan_modes:
             self._fan_mode = self._fan_modes[0]
+        if self._has_target_temperature:
+            temperature = stored_state.attributes.get(
+                "temperature", stored_state.attributes.get("target_temperature")
+            )
+            if isinstance(temperature, (int, float)):
+                self._target_temperature = min(
+                    max(float(temperature), self._min_temp), self._max_temp
+                )
 
     def status_updated(self):
         """Ignore DP updates; IR climate state is assumed."""
@@ -731,6 +797,11 @@ class LocalTuyaIRClimate(LocalTuyaEntity, ClimateEntity):
             ) from err
 
     async def _async_send_command(self, command: str) -> None:
+        await self._async_send_commands([command])
+
+    async def _async_send_commands(self, commands: list[str]) -> None:
+        if not commands:
+            return
         remote_state = self.hass.states.get(self._remote_entity)
         if remote_state is None or remote_state.state in (
             STATE_UNAVAILABLE,
@@ -752,7 +823,7 @@ class LocalTuyaIRClimate(LocalTuyaEntity, ClimateEntity):
             {
                 "entity_id": self._remote_entity,
                 "device": self._remote_device,
-                "command": [command],
+                "command": commands,
             },
             blocking=True,
         )
@@ -799,6 +870,22 @@ class LocalTuyaIRClimate(LocalTuyaEntity, ClimateEntity):
         if self._hvac_mode != HVACMode.OFF:
             await self._async_send_command(self._command_for(self._hvac_mode, fan_mode))
         self._fan_mode = fan_mode
+        self.async_write_ha_state()
+
+    async def async_set_temperature(self, **kwargs) -> None:
+        """Move the assumed target temperature with up/down IR commands."""
+        if not self._has_target_temperature:
+            return
+        temperature = kwargs.get(ATTR_TEMPERATURE)
+        if temperature is None:
+            return
+        target = min(max(float(temperature), self._min_temp), self._max_temp)
+        delta = target - self._target_temperature
+        steps = int(round(abs(delta) / self._temp_step))
+        if steps:
+            command = self._temp_up_command if delta > 0 else self._temp_down_command
+            await self._async_send_commands([command] * steps)
+        self._target_temperature = target
         self.async_write_ha_state()
 
 

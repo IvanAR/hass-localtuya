@@ -3,6 +3,7 @@
 import asyncio
 import errno
 import logging
+import math
 import time
 import copy
 from importlib import import_module
@@ -61,11 +62,17 @@ from .const import (
     CONF_IR_CLIMATE,
     CONF_IR_COMMANDS,
     CONF_IR_FAN_MODES,
+    CONF_IR_INITIAL_TEMP,
     CONF_IR_OFF_COMMAND,
     CONF_IR_ON_COMMAND,
     CONF_IR_REMOTE_DEVICE,
     CONF_IR_REMOTE_ENTITY,
     CONF_IR_SWITCH,
+    CONF_IR_TEMP_DOWN_COMMAND,
+    CONF_IR_TEMP_UP_COMMAND,
+    CONF_MAX_TEMP,
+    CONF_MIN_TEMP,
+    CONF_TEMPERATURE_STEP,
     CONF_LOCAL_KEY,
     CONF_MANUAL_DPS,
     CONF_MODEL,
@@ -203,6 +210,12 @@ def ir_climate_schema():
             vol.Required(
                 CONF_IR_COMMANDS, default=IR_CLIMATE_DEFAULT_COMMANDS
             ): ObjectSelector(),
+            vol.Optional(CONF_IR_TEMP_UP_COMMAND, default=""): cv.string,
+            vol.Optional(CONF_IR_TEMP_DOWN_COMMAND, default=""): cv.string,
+            vol.Optional(CONF_MIN_TEMP, default=16): vol.Coerce(float),
+            vol.Optional(CONF_MAX_TEMP, default=30): vol.Coerce(float),
+            vol.Optional(CONF_TEMPERATURE_STEP, default=1): vol.Coerce(float),
+            vol.Optional(CONF_IR_INITIAL_TEMP, default=24): vol.Coerce(float),
         }
     )
 
@@ -306,6 +319,30 @@ def validate_ir_climate_config(user_input: dict) -> tuple[dict, dict]:
     if not normalized_commands:
         errors["base"] = "invalid_ir_config"
 
+    temp_up_command = str(user_input.get(CONF_IR_TEMP_UP_COMMAND, "") or "").strip()
+    temp_down_command = str(user_input.get(CONF_IR_TEMP_DOWN_COMMAND, "") or "").strip()
+    if bool(temp_up_command) != bool(temp_down_command):
+        errors["base"] = "invalid_ir_config"
+    try:
+        min_temp = float(user_input.get(CONF_MIN_TEMP, 16))
+        max_temp = float(user_input.get(CONF_MAX_TEMP, 30))
+        temp_step = float(user_input.get(CONF_TEMPERATURE_STEP, 1))
+        initial_temp = float(user_input.get(CONF_IR_INITIAL_TEMP, 24))
+    except (TypeError, ValueError):
+        errors["base"] = "invalid_ir_config"
+        min_temp, max_temp, temp_step, initial_temp = 16.0, 30.0, 1.0, 24.0
+    if (
+        not all(
+            math.isfinite(value)
+            for value in (min_temp, max_temp, temp_step, initial_temp)
+        )
+        or min_temp >= max_temp
+        or temp_step <= 0
+        or initial_temp < min_temp
+        or initial_temp > max_temp
+    ):
+        errors["base"] = "invalid_ir_config"
+
     if errors:
         return {}, errors
 
@@ -316,6 +353,12 @@ def validate_ir_climate_config(user_input: dict) -> tuple[dict, dict]:
         CONF_IR_OFF_COMMAND: off_command,
         CONF_IR_FAN_MODES: ",".join(fan_modes),
         CONF_IR_COMMANDS: normalized_commands,
+        CONF_IR_TEMP_UP_COMMAND: temp_up_command,
+        CONF_IR_TEMP_DOWN_COMMAND: temp_down_command,
+        CONF_MIN_TEMP: min_temp,
+        CONF_MAX_TEMP: max_temp,
+        CONF_TEMPERATURE_STEP: temp_step,
+        CONF_IR_INITIAL_TEMP: initial_temp,
     }, {}
 
 
@@ -899,6 +942,12 @@ class LocalTuyaOptionsFlowHandler(OptionsFlow):
                         CONF_IR_OFF_COMMAND: cleaned[CONF_IR_OFF_COMMAND],
                         CONF_IR_FAN_MODES: cleaned[CONF_IR_FAN_MODES],
                         CONF_IR_COMMANDS: cleaned[CONF_IR_COMMANDS],
+                        CONF_IR_TEMP_UP_COMMAND: cleaned[CONF_IR_TEMP_UP_COMMAND],
+                        CONF_IR_TEMP_DOWN_COMMAND: cleaned[CONF_IR_TEMP_DOWN_COMMAND],
+                        CONF_MIN_TEMP: cleaned[CONF_MIN_TEMP],
+                        CONF_MAX_TEMP: cleaned[CONF_MAX_TEMP],
+                        CONF_TEMPERATURE_STEP: cleaned[CONF_TEMPERATURE_STEP],
+                        CONF_IR_INITIAL_TEMP: cleaned[CONF_IR_INITIAL_TEMP],
                     }
                 )
                 self.selected_platform = None
@@ -1030,6 +1079,12 @@ class LocalTuyaOptionsFlowHandler(OptionsFlow):
                         CONF_IR_OFF_COMMAND: cleaned[CONF_IR_OFF_COMMAND],
                         CONF_IR_FAN_MODES: cleaned[CONF_IR_FAN_MODES],
                         CONF_IR_COMMANDS: cleaned[CONF_IR_COMMANDS],
+                        CONF_IR_TEMP_UP_COMMAND: cleaned[CONF_IR_TEMP_UP_COMMAND],
+                        CONF_IR_TEMP_DOWN_COMMAND: cleaned[CONF_IR_TEMP_DOWN_COMMAND],
+                        CONF_MIN_TEMP: cleaned[CONF_MIN_TEMP],
+                        CONF_MAX_TEMP: cleaned[CONF_MAX_TEMP],
+                        CONF_TEMPERATURE_STEP: cleaned[CONF_TEMPERATURE_STEP],
+                        CONF_IR_INITIAL_TEMP: cleaned[CONF_IR_INITIAL_TEMP],
                         CONF_FRIENDLY_NAME: cleaned[CONF_FRIENDLY_NAME],
                     }
                 elif self.current_entity.get(CONF_IR_SWITCH):

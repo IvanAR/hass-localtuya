@@ -195,6 +195,9 @@ CONF_IR_ON_COMMAND = "ir_on_command"
 CONF_IR_OFF_COMMAND = "ir_off_command"
 CONF_IR_FAN_MODES = "ir_fan_modes"
 CONF_IR_COMMANDS = "ir_commands"
+CONF_IR_TEMP_UP_COMMAND = "ir_temp_up_command"
+CONF_IR_TEMP_DOWN_COMMAND = "ir_temp_down_command"
+CONF_IR_INITIAL_TEMP = "ir_initial_temp"
 
 # Lock
 CONF_JAMMED_DP = "jammed_dp"

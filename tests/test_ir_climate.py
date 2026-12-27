@@ -135,12 +135,8 @@ def test_validate_ir_climate_temperature_mapping():
     assert cleaned["temperature_step"] == 1
     assert cleaned["ir_initial_temp"] == 18
 
-    _, errors = validate_ir_climate_config(
-        {**base, "ir_temp_down_command": ""}
-    )
+    _, errors = validate_ir_climate_config({**base, "ir_temp_down_command": ""})
     assert errors.get("base") == "invalid_ir_config"
 
-    _, errors = validate_ir_climate_config(
-        {**base, "ir_initial_temp": 40}
-    )
+    _, errors = validate_ir_climate_config({**base, "ir_initial_temp": 40})
     assert errors.get("base") == "invalid_ir_config"

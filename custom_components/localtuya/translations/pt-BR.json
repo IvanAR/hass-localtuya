@@ -155,7 +155,13 @@
                     "ir_remote_device": "Nome do dispositivo no LocalTuya",
                     "ir_off_command": "Comando OFF",
                     "ir_fan_modes": "Modos de ventoinha (separados por vírgula, em ordem)",
-                    "ir_commands": "Mapa de comandos modo/ventoinha"
+                    "ir_commands": "Mapa de comandos modo/ventoinha",
+                    "ir_temp_up_command": "Comando temperatura + (opcional)",
+                    "ir_temp_down_command": "Comando temperatura - (opcional)",
+                    "min_temperature": "Temperatura mínima",
+                    "max_temperature": "Temperatura máxima",
+                    "temperature_step": "Passo de temperatura",
+                    "ir_initial_temp": "Temperatura inicial assumida"
                 }
             },
             "ir_switch": {

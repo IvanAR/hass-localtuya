@@ -145,7 +145,13 @@
                     "ir_remote_device": "Remote device name in LocalTuya",
                     "ir_off_command": "OFF command",
                     "ir_fan_modes": "Fan modes (comma-separated, in order)",
-                    "ir_commands": "Mode/fan command map"
+                    "ir_commands": "Mode/fan command map",
+                    "ir_temp_up_command": "Temperature + command (optional)",
+                    "ir_temp_down_command": "Temperature - command (optional)",
+                    "min_temperature": "Minimum temperature",
+                    "max_temperature": "Maximum temperature",
+                    "temperature_step": "Temperature step",
+                    "ir_initial_temp": "Initial assumed temperature"
                 }
             },
             "ir_switch": {
