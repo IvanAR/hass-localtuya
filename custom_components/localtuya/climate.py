@@ -602,6 +602,7 @@ class LocalTuyaIRClimate(LocalTuyaEntity, ClimateEntity):
     """Climate entity driven by stored IR remote commands."""
 
     _enable_turn_on_off_backwards_compatibility = False
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(
         self,
